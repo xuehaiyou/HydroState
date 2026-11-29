@@ -4,6 +4,7 @@ import argparse
 import json
 import time
 from functools import partial
+from itertools import islice
 from pathlib import Path
 
 import torch
@@ -19,7 +20,7 @@ from hydrostate.data.site.training_smoke import representative_indices
 from hydrostate.datasets.collate import hydro_collate
 from hydrostate.experiments.gpu_memory import CudaMemoryMeter
 from hydrostate.models.olmoearth_encoder import _broadcast_sdpa
-from hydrostate.registry import DATASETS, MODELS
+from hydrostate.registry import DATA_SAMPLERS, DATASETS, MODELS
 
 
 def benchmark(config, output, *, batch_size, steps=8, workers=2, validation_batch=None):
@@ -40,7 +41,14 @@ def benchmark(config, output, *, batch_size, steps=8, workers=2, validation_batc
     torch.set_num_threads(1)
     torch.backends.cudnn.benchmark = cfg.env_cfg.cudnn_benchmark
     dataset = DATASETS.build(dict(cfg.train_dataloader.dataset))
-    if cfg.train_dataloader.sampler.type == "TrustedSourceSampler":
+    if cfg.train_dataloader.sampler.type == "FullSourceSampler":
+        sampler = DATA_SAMPLERS.build(
+            cfg.train_dataloader.sampler, default_args=dict(dataset=dataset, seed=cfg.randomness.seed)
+        )
+        if sampler.batch_size != batch_size:
+            raise ValueError("Full-source probe must use the configured training batch size")
+        indices = list(islice(sampler, batch_size * steps))
+    elif cfg.train_dataloader.sampler.type == "TrustedSourceSampler":
         from hydrostate.datasets.trusted_sampler import TrustedSourceSampler
 
         sampler = TrustedSourceSampler(dataset, seed=cfg.randomness.seed, batch_size=batch_size)

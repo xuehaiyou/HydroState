@@ -51,9 +51,10 @@ def full_config(reference, directory):
     for evaluator in (cfg.val_evaluator, cfg.test_evaluator):
         evaluator.target_statistics = cfg.model.target_statistics
         evaluator.site_statistics = cfg.model.site_supervision.statistics
-    cfg.train_dataloader.update(
-        batch_size=BATCH, drop_last=False, sampler=dict(type="FullSourceSampler", batch_size=BATCH)
-    )
+    cfg.train_dataloader.batch_size = BATCH
+    cfg.train_dataloader.drop_last = False
+    # Assign the sampler as a whole: ConfigDict.update merges old sampler options.
+    cfg.train_dataloader.sampler = dict(type="FullSourceSampler", batch_size=BATCH)
     cfg.optim_wrapper.accumulative_counts = 1
     cfg.train_cfg.max_epochs = EPOCHS
     cfg.param_scheduler[0].end = 500

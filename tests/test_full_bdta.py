@@ -71,3 +71,16 @@ def test_equal_product_groups_and_missing_output(monkeypatch):
     result = model._loss_from_outputs({}, {})
     torch.testing.assert_close(result["loss_product_cover"], torch.tensor(6 / 9))
     assert result["loss_product_sm"] == 0 and result["loss_site_sm"] == 0.25
+
+
+def test_full_config_replaces_inherited_sampler(tmp_path, monkeypatch):
+    from mmengine.config import Config
+
+    from hydrostate.experiments import full_bdta
+
+    reference = Config.fromfile("configs/hydrostate_joint_bdta.py")
+    reference.train_dataloader.sampler.round_up = False
+    assert reference.train_dataloader.sampler.shuffle
+    monkeypatch.setattr(full_bdta, "configure", lambda *_: reference)
+    cfg = full_bdta.full_config(None, tmp_path)
+    assert cfg.train_dataloader.sampler == dict(type="FullSourceSampler", batch_size=10)
