@@ -82,6 +82,7 @@ def predict_main():
     parser.add_argument("--pretrained", help="Override local FM weights; unused by U-Net")
     parser.add_argument("--statistics", required=True)
     parser.add_argument("--dates", nargs="+")
+    parser.add_argument("--distributed", action="store_true", help="Split dates across torchrun ranks")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--workers", type=int, default=0)
@@ -94,4 +95,23 @@ def predict_main():
     parser.add_argument("--display-surface-min", type=float, default=0.05)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    print(json.dumps(run(args), indent=2))
+    if args.distributed:
+        import os
+        from datetime import timedelta
+
+        import torch
+        import torch.distributed as dist
+
+        if args.device != "cuda" or args.run_dir is None or args.batch_candidates:
+            parser.error("--distributed needs CUDA, an explicit run directory and a fixed batch")
+        index = int(os.environ["LOCAL_RANK"])
+        torch.cuda.set_device(index)
+        args.device = f"cuda:{index}"
+        dist.init_process_group("gloo", timeout=timedelta(days=7))
+        try:
+            args.run_dir = args.run_dir / f"rank{dist.get_rank()}"
+            print(json.dumps(run(args), indent=2))
+        finally:
+            dist.destroy_process_group()
+    else:
+        print(json.dumps(run(args), indent=2))

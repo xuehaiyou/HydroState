@@ -209,6 +209,69 @@ class RegionalMosaic:
         shutil.rmtree(self.folder)
 
 
+def _open_product(path, plan, identity, tasks, shape):
+    group = zarr.open_group(str(path), mode="a")
+    if "identity" in group.attrs and group.attrs["identity"] != identity:
+        raise ValueError("Existing product belongs to a different model or input plan")
+    compressor = Blosc(cname="zstd", clevel=3, shuffle=Blosc.BITSHUFFLE)
+    group.attrs.update(
+        identity=identity,
+        crs=plan["grid"]["crs"],
+        transform=[30, 0, plan["grid"]["left"], 0, -30, plan["grid"]["top"]],
+        interpretation="Product-supervised retrieval; not independent 30 m truth",
+    )
+    for task in (*tasks, "et_total"):
+        array = group.require_dataset(
+            task,
+            shape=shape,
+            chunks=(1, 256, 256),
+            dtype="f4",
+            fill_value=np.nan,
+            compressor=compressor,
+        )
+        array.attrs.update(
+            _ARRAY_DIMENSIONS=["time", "y", "x"],
+            units="mm/day"
+            if task.startswith("et_")
+            else "m3/m3"
+            if task == "soil_moisture"
+            else "1",
+        )
+        valid_array = group.require_dataset(
+            task + "_valid",
+            shape=shape,
+            chunks=(1, 256, 256),
+            dtype="u1",
+            fill_value=0,
+            compressor=compressor,
+        )
+        valid_array.attrs.update(_ARRAY_DIMENSIONS=["time", "y", "x"])
+    complete = group.require_dataset(
+        "date_complete", shape=(shape[0],), chunks=(1,), dtype="u1", fill_value=0
+    )
+    complete.attrs.update(_ARRAY_DIMENSIONS=["time"])
+    times = np.array([[epoch(p["start"]), epoch(p["end"])] for p in plan["periods"]], "i8")
+    if "time_bounds" not in group:
+        group.create_dataset("time_bounds", data=times)
+    group["time_bounds"].attrs.update(
+        _ARRAY_DIMENSIONS=["time", "bounds"], units="seconds since 1970-01-01 00:00:00"
+    )
+    coords = dict(
+        time=times.mean(axis=1).astype("i8"),
+        x=plan["grid"]["left"] + (np.arange(shape[2]) + 0.5) * 30,
+        y=plan["grid"]["top"] - (np.arange(shape[1]) + 0.5) * 30,
+    )
+    for name, values in coords.items():
+        if name not in group:
+            group.create_dataset(name, data=values, fill_value=None)
+        group[name].attrs.update(
+            _ARRAY_DIMENSIONS=[name],
+            units="seconds since 1970-01-01 00:00:00" if name == "time" else "m",
+        )
+    group["time"].attrs["bounds"] = "time_bounds"
+    return group
+
+
 def predict(
     root,
     model,
@@ -240,69 +303,25 @@ def predict(
     identity = dict(plan=plan["identity"], provenance=provenance, mosaic="surface_area_cosine_v1")
     path = root / "products" / (fingerprint(identity)[:16] + ".zarr")
     path.parent.mkdir(exist_ok=True)
-    with locked(str(path) + ".lock", blocking=False):
-        group = zarr.open_group(str(path), mode="a")
-        if "identity" in group.attrs and group.attrs["identity"] != identity:
-            raise ValueError("Existing product belongs to a different model or input plan")
+    distributed = torch.distributed.is_initialized()
+    rank = torch.distributed.get_rank() if distributed else 0
+    if distributed:
+        periods = periods[rank::torch.distributed.get_world_size()]
+    suffix = f"_rank{rank}" if distributed else ""
+    with locked(str(path) + ".lock", blocking=False) if rank == 0 else nullcontext():
         shape = (len(plan["periods"]), plan["grid"]["height"] // 3, plan["grid"]["width"] // 3)
         tasks = tuple(model.tasks)
-        compressor = Blosc(cname="zstd", clevel=3, shuffle=Blosc.BITSHUFFLE)
-        group.attrs.update(
-            identity=identity,
-            crs=plan["grid"]["crs"],
-            transform=[30, 0, plan["grid"]["left"], 0, -30, plan["grid"]["top"]],
-            interpretation="Product-supervised retrieval; not independent 30 m truth",
-        )
-        for task in (*tasks, "et_total"):
-            array = group.require_dataset(
-                task,
-                shape=shape,
-                chunks=(1, 256, 256),
-                dtype="f4",
-                fill_value=np.nan,
-                compressor=compressor,
-            )
-            array.attrs.update(
-                _ARRAY_DIMENSIONS=["time", "y", "x"],
-                units="mm/day"
-                if task.startswith("et_")
-                else "m3/m3"
-                if task == "soil_moisture"
-                else "1",
-            )
-            valid_array = group.require_dataset(
-                task + "_valid",
-                shape=shape,
-                chunks=(1, 256, 256),
-                dtype="u1",
-                fill_value=0,
-                compressor=compressor,
-            )
-            valid_array.attrs.update(_ARRAY_DIMENSIONS=["time", "y", "x"])
-        complete = group.require_dataset(
-            "date_complete", shape=(shape[0],), chunks=(1,), dtype="u1", fill_value=0
-        )
-        complete.attrs.update(_ARRAY_DIMENSIONS=["time"])
-        times = np.array([[epoch(p["start"]), epoch(p["end"])] for p in plan["periods"]], "i8")
-        if "time_bounds" not in group:
-            group.create_dataset("time_bounds", data=times)
-        group["time_bounds"].attrs.update(
-            _ARRAY_DIMENSIONS=["time", "bounds"], units="seconds since 1970-01-01 00:00:00"
-        )
-        coords = dict(
-            time=times.mean(axis=1).astype("i8"),
-            x=plan["grid"]["left"] + (np.arange(shape[2]) + 0.5) * 30,
-            y=plan["grid"]["top"] - (np.arange(shape[1]) + 0.5) * 30,
-        )
-        for name, values in coords.items():
-            if name not in group:
-                group.create_dataset(name, data=values, fill_value=None)
-            group[name].attrs.update(
-                _ARRAY_DIMENSIONS=[name],
-                units="seconds since 1970-01-01 00:00:00" if name == "time" else "m",
-            )
-        group["time"].attrs["bounds"] = "time_bounds"
-        progress_path = path.parent / f"{path.stem}_progress.json"
+        if rank == 0:
+            group = _open_product(path, plan, identity, tasks, shape)
+        if distributed:
+            # Rank zero holds the exclusive product lock until all writers finish.
+            torch.distributed.barrier()
+            if rank:
+                group = zarr.open_group(str(path), mode="r+")
+                if group.attrs["identity"] != identity:
+                    raise ValueError("Distributed ranks disagree on the product identity")
+        complete = group["date_complete"]
+        progress_path = path.parent / f"{path.stem}{suffix}_progress.json"
         run_started = time.monotonic()
 
         def progress(state, **details):
@@ -341,7 +360,7 @@ def predict(
                 sampler=dataset.spatial_indices(),
             )
             mosaic = RegionalMosaic(
-                path.parent / (path.stem + "_working"),
+                path.parent / (path.stem + suffix + "_working"),
                 shape[1:],
                 tasks,
                 plan["config"]["core_size"],
@@ -406,6 +425,9 @@ def predict(
                 raise
             finally:
                 mosaic.close()
-        zarr.consolidate_metadata(str(path))
+        if distributed:
+            torch.distributed.barrier()
+        if rank == 0:
+            zarr.consolidate_metadata(str(path))
         progress("complete" if complete[:].all() else "selected_dates_complete")
     return str(path)
