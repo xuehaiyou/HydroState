@@ -41,7 +41,7 @@ def load_model(config, checkpoint, pretrained, statistics, device):
     if cfg.data_contract != VERSION or cfg.model.encoder.input_profile != PROFILE:
         raise ValueError("Regional inference requires the current retrieval input contract")
     if cfg.model.type not in (
-        "MTLoRAHydroStateModel", "UNetHydroStateModel", "CoSAHydroStateModel"
+        "MTLoRAHydroStateModel", "UNetHydroStateModel", "CoSAHydroStateModel", "FixedSupervisionBDTA"
     ):
         raise ValueError("Regional export requires a current retrieval model")
     configure_pretrained_encoder(cfg, pretrained)
