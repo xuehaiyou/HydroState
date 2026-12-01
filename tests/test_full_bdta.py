@@ -89,3 +89,10 @@ def test_full_config_replaces_inherited_sampler(tmp_path, monkeypatch):
     assert edge_cfg.train_cfg.max_epochs == edge_cfg.param_scheduler[1].T_max == 10
     assert edge_cfg.param_scheduler[1].end == 10 and edge_cfg.model.edge_weight == 0.1
     assert not any(h.type == "EarlyStoppingHook" for h in edge_cfg.custom_hooks)
+
+    dynamic = full_bdta.full_config(None, tmp_path, edge_consistency=True, dynamic_weights=True)
+    assert dynamic.model.type == "TrustedGradientBDTA" and dynamic.model.edge_weight == 0.1
+    assert dynamic.train_dataloader.sampler.type == "FullSourceSampler"
+    assert dynamic.train_cfg.max_epochs == dynamic.param_scheduler[1].end == 10
+    assert dynamic.work_dir == str(tmp_path / "edge_dynamic" / "work")
+    assert [h["type"] for h in dynamic.custom_hooks].count("ProductWeightCountsHook") == 1

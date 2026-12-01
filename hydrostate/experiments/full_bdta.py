@@ -84,7 +84,7 @@ def full_config(reference, directory, *, edge_consistency=False, dynamic_weights
         cfg.work_dir = str(directory / run_name / "work")
         cfg.train_cfg.max_epochs = 10
         cfg.param_scheduler[1].update(end=10, T_max=10)
-        cfg.custom_hooks = [h for h in cfg.custom_hooks if h.type != "EarlyStoppingHook"]
+        cfg.custom_hooks = [h for h in cfg.custom_hooks if h["type"] != "EarlyStoppingHook"]
     return cfg
 
 
