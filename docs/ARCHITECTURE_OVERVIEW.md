@@ -130,6 +130,10 @@ HKU 的旧版居中 8 天 MTLoRA 有提交和监视记录（`mtlora_centered8d_n
 | 产品对站点、人工冰川点对产品、人工 Cover 接入 | 小样本开发清单中，SMAP 仅成功配对 937/1,639 条，PML 为 331/446 条。冰川人工点分层抽取 100 个，Dynamic World 同日有值 92 个、正确 78 个；项目 8 天高置信规则下保留 73 个、正确 71 个（水 34/34、冰雪 31/31、陆地 6/8）。提高有效子集的一致率也降低了覆盖率。早期八模型冰川外部点检的严格独立子集无水体，HKU 进度表记录 5 个模型完成全点评估；后续将冰川点与 Sen1Floods11 人工水体联合训练、分来源评估。抽查表在 `outputs/dw_points_100_20261123/pairs.csv`、`outputs/dw_points_100_8day/pairs.csv`。[站点产品配对](validation/SITE_PRODUCT_BASELINE_20261112.md) · [早期点检](validation/COVER_POINTS_20261121.md) · [人工标签协议](MANUAL_COVER_TRAINING.md) |
 | 区域采集、推理和性能 | 鄱阳湖等区域做过 Drive 与原生像元下载对照、分块/重叠拼接与第二区域推理。相同缓存输入、同卡同 batch 的新旧推理比较中，七个输出逐值一致，有效掩膜相同，吞吐由 4.843 增至 5.865 窗口/秒。该数字适用于固定样本的模型前向，区域端到端还受读取和解压影响。另已用 shared-LoRA、MTLoRA 和全量微调权重生成水、冰、陆地和过渡带的验证地图，产物在 HKU `experiments/validation_maps_20261027`，用于空间误差诊断。[下载基准](validation/REGIONAL_PIXELS_BENCHMARK_20261025.md) · [区域推理](validation/REGIONAL_INFERENCE_20261029.md) · [第二区域](validation/REGION2_AND_INFERENCE_PROFILE_20261030.md) · [同输入性能复核](validation/REGIONAL_INFERENCE_SPEED_20261030.md) |
 
+## 全量 BDTA 的动态产品权重对照
+
+在作业 4535348 的 10 轮 ET 边缘一致性配置上，复用历史可信梯度定权。人工 Cover、站点 SM 和站点总 ET 分别引导同组产品观测的相对权重，保留产品原质量权重总和。两份作业使用相同的训练清单、全量采样器、batch 10、种子 3407、退火周期及选模指标，分别从相同预训练主干开始。比较独立站点误差、人工 Cover 精度与真实平移窗口接缝。代码 `141bf86`，港大 L40S 真实数据预检 4537178 通过，正式作业 4537180 已提交。SCR 实验目录为 `experiments/full_bdta_edge_dynamic_141bf86/`，逐轮权重计数在 `edge_dynamic/work/weight_counts_epoch_*.json`。[动态定权定义](validation/TRUSTED_PRODUCT_GRADIENTS.md)
+
 ## 如何续记
 
 - 新实验提交时登记研究问题、直接对照、唯一改变或一并改变的因素、数据发布/划分、预算/种子、代码提交及验收记录或运行目录。排队、启动、完整开发验证、完整测试分别标明。
