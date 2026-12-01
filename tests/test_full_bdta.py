@@ -84,3 +84,8 @@ def test_full_config_replaces_inherited_sampler(tmp_path, monkeypatch):
     monkeypatch.setattr(full_bdta, "configure", lambda *_: reference)
     cfg = full_bdta.full_config(None, tmp_path)
     assert cfg.train_dataloader.sampler == dict(type="FullSourceSampler", batch_size=10)
+
+    edge_cfg = full_bdta.full_config(None, tmp_path, edge_consistency=True)
+    assert edge_cfg.train_cfg.max_epochs == edge_cfg.param_scheduler[1].T_max == 10
+    assert edge_cfg.param_scheduler[1].end == 10 and edge_cfg.model.edge_weight == 0.1
+    assert not any(h.type == "EarlyStoppingHook" for h in edge_cfg.custom_hooks)

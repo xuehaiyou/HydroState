@@ -28,7 +28,7 @@ EPOCHS = 50
 BATCH = 10
 
 
-def full_config(reference, directory):
+def full_config(reference, directory, *, edge_consistency=False):
     cfg = configure(reference, directory, "bdta")
     cfg.custom_imports.imports.extend(
         [
@@ -70,6 +70,12 @@ def full_config(reference, directory):
             strict=True,
         ),
     ]
+    if edge_consistency:
+        cfg.model.edge_weight = 0.1
+        cfg.work_dir = str(directory / "edge_consistency" / "work")
+        cfg.train_cfg.max_epochs = 10
+        cfg.param_scheduler[1].update(end=10, T_max=10)
+        cfg.custom_hooks = [h for h in cfg.custom_hooks if h.type != "EarlyStoppingHook"]
     return cfg
 
 
@@ -158,9 +164,13 @@ def prepare(reference, directory):
     atomic_json(directory / "prepared.json", summary)
 
 
-def train(reference, directory):
-    cfg = full_config(reference, directory)
-    counts = json.loads((directory / "prepared.json").read_text())["windows"]
+def train(reference, directory, *, edge_consistency=False):
+    cfg = full_config(reference, directory, edge_consistency=edge_consistency)
+    prepared_directory = directory
+    if edge_consistency:
+        directory = directory / "edge_consistency"
+        directory.mkdir(exist_ok=True)
+    counts = json.loads((prepared_directory / "prepared.json").read_text())["windows"]
     for name, split in (("train", "train"), ("val", "validation"), ("test", "test")):
         options = dict(cfg[name + "_dataloader"].dataset)
         options.pop("type")
@@ -202,9 +212,12 @@ def train(reference, directory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("prepare", "train"))
+    parser.add_argument("stage", choices=("prepare", "train", "train-edge"))
     parser.add_argument("reference", type=Path)
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     init_default_scope("hydrostate")
-    (prepare if args.stage == "prepare" else train)(args.reference, args.directory)
+    if args.stage == "prepare":
+        prepare(args.reference, args.directory)
+    else:
+        train(args.reference, args.directory, edge_consistency=args.stage == "train-edge")

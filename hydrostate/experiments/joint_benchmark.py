@@ -97,6 +97,9 @@ def benchmark(config, output, *, batch_size, steps=8, workers=2, validation_batc
                    if torch.is_tensor(value)):
                 raise RuntimeError("Nonfinite joint training loss")
             measured = memory.sample()
+            if "edge_et_pixels" in losses:
+                measured["edge_et_pixels"] = float(losses["edge_et_pixels"])
+                measured["loss_edge_et"] = float(losses["loss_edge_et"])
             if cfg.train_dataloader.sampler.type == "TrustedSourceSampler":
                 measured["product_observations"] = {
                     key: int(value.item()) for key, value in losses.items()
