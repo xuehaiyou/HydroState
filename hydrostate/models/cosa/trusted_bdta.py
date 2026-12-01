@@ -7,7 +7,7 @@ from hydrostate.models.manual_cover_supervision import COVER, manual_cover_loss
 from hydrostate.models.site_supervision import station_values
 from hydrostate.registry import MODELS
 
-from .foundation_v2 import FoundationStageModelV2
+from .fixed_bdta import FixedSupervisionBDTA
 
 
 def readout_scores(errors, trusted, parameters):
@@ -38,7 +38,7 @@ def standard_errors(prediction, target, valid, std):
 
 
 @MODELS.register_module()
-class TrustedGradientBDTA(FoundationStageModelV2):
+class TrustedGradientBDTA(FixedSupervisionBDTA):
     def _loss_from_outputs(self, outputs, data_samples, auxiliary=None, auxiliary_weights=None):
         support = self.water_soil_coupling.prepare(outputs, data_samples, supervision=True)
         manual_valid = torch.stack([data_samples[f"manual_{t}_valid"] for t in COVER]).any(0)

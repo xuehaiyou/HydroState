@@ -28,7 +28,7 @@ EPOCHS = 50
 BATCH = 10
 
 
-def full_config(reference, directory, *, edge_consistency=False):
+def full_config(reference, directory, *, edge_consistency=False, dynamic_weights=False):
     cfg = configure(reference, directory, "bdta")
     cfg.custom_imports.imports.extend(
         [
@@ -70,9 +70,18 @@ def full_config(reference, directory, *, edge_consistency=False):
             strict=True,
         ),
     ]
+    if dynamic_weights:
+        if not edge_consistency:
+            raise ValueError("Full dynamic weighting requires the 10-epoch edge configuration")
+        cfg.model.type = "TrustedGradientBDTA"
+        cfg.custom_imports.imports.extend(
+            ["hydrostate.models.cosa.trusted_bdta", "hydrostate.engine.product_weight_counts"]
+        )
+        cfg.custom_hooks.append(dict(type="ProductWeightCountsHook"))
     if edge_consistency:
         cfg.model.edge_weight = 0.1
-        cfg.work_dir = str(directory / "edge_consistency" / "work")
+        run_name = "edge_dynamic" if dynamic_weights else "edge_consistency"
+        cfg.work_dir = str(directory / run_name / "work")
         cfg.train_cfg.max_epochs = 10
         cfg.param_scheduler[1].update(end=10, T_max=10)
         cfg.custom_hooks = [h for h in cfg.custom_hooks if h.type != "EarlyStoppingHook"]
@@ -164,11 +173,13 @@ def prepare(reference, directory):
     atomic_json(directory / "prepared.json", summary)
 
 
-def train(reference, directory, *, edge_consistency=False):
-    cfg = full_config(reference, directory, edge_consistency=edge_consistency)
+def train(reference, directory, *, edge_consistency=False, dynamic_weights=False):
+    cfg = full_config(
+        reference, directory, edge_consistency=edge_consistency, dynamic_weights=dynamic_weights
+    )
     prepared_directory = directory
     if edge_consistency:
-        directory = directory / "edge_consistency"
+        directory = Path(cfg.work_dir).parent
         directory.mkdir(exist_ok=True)
     counts = json.loads((prepared_directory / "prepared.json").read_text())["windows"]
     for name, split in (("train", "train"), ("val", "validation"), ("test", "test")):
@@ -212,7 +223,7 @@ def train(reference, directory, *, edge_consistency=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("prepare", "train", "train-edge"))
+    parser.add_argument("stage", choices=("prepare", "train", "train-edge", "train-edge-dynamic"))
     parser.add_argument("reference", type=Path)
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
@@ -220,4 +231,9 @@ if __name__ == "__main__":
     if args.stage == "prepare":
         prepare(args.reference, args.directory)
     else:
-        train(args.reference, args.directory, edge_consistency=args.stage == "train-edge")
+        train(
+            args.reference,
+            args.directory,
+            edge_consistency=args.stage.startswith("train-edge"),
+            dynamic_weights=args.stage == "train-edge-dynamic",
+        )
