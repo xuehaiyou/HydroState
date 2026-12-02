@@ -129,7 +129,7 @@ class FoundationStageModelV2(CoSAHydroStateModel):
             name: self.decoder.prepare(seq, inputs) for name, seq in self.encoder(inputs).items()
         }
 
-    def _run_stages(self, inputs, alignment=None):
+    def _run_stages(self, inputs, alignment=None, observe_logit=None):
         if set(inputs.get("target_time", {})) != set(self.tasks):
             raise ValueError("Every output requires an explicit target interval")
         prepared = self._prepare_features(inputs)
@@ -173,6 +173,8 @@ class FoundationStageModelV2(CoSAHydroStateModel):
                 )
                 for task, value in zip(tasks, logits.split(1, dim=1)):
                     if task in selected:
+                        if observe_logit is not None:
+                            observe_logit(name, task, value, valid)
                         outputs[task] = activate_prediction(value, self.activations[task])
         return self._constrain_outputs(outputs), auxiliary
 

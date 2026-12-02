@@ -39,9 +39,13 @@ def configure(reference, directory):
     return cfg
 
 
-def run(reference, directory):
+def run(reference, directory, weighting=None):
     directory.mkdir(parents=True, exist_ok=True)
     cfg = configure(reference, directory)
+    if weighting is not None:
+        cfg.model.type = "MetaWeightedBDTA"
+        cfg.model.scene_features = weighting == "four_levels"
+        cfg.custom_imports.imports.append("hydrostate.models.cosa.meta_bdta")
     path = directory / "train_config.py"
     cfg.dump(str(path))
     init_default_scope("hydrostate")
@@ -91,5 +95,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--weighting", choices=("error", "four_levels"))
     args = parser.parse_args()
-    run(args.reference, args.directory)
+    run(args.reference, args.directory, args.weighting)
