@@ -61,7 +61,7 @@ def make_dataset(root):
             labels[key][:] = 1
         labels["cover_known"][:] = 1
         labels["soil_moisture"][:] = 0.2 + 0.1 * index
-        labels["soil_moisture_weight"][:] = 1
+        labels["soil_moisture_weight"][:] = 0.426
         for task in ("et_water", "et_ice", "et_land"):
             labels[f"{task}_native_valid"][0] = 1
             labels[f"{task}_native_value"][0] = index + 1
@@ -115,6 +115,7 @@ def test_strict_storage_roundtrip_statistics_and_config(tmp_path, num_workers):
     for key, value in first["inputs"].items():
         if isinstance(value, torch.Tensor) and value.ndim == 4:
             torch.testing.assert_close(flipped["inputs"][key], value.flip(-1, -2))
+    assert first["data_samples"]["soil_moisture_weight"].item() == 1.0
     assert first["data_samples"]["soil_moisture_valid"].dtype == torch.bool
     assert first["data_samples"]["et_land_native_weights"].shape == (
         RetrievalSchema().native_capacity,

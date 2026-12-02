@@ -132,6 +132,9 @@ class RetrievalDataset(Dataset):
             row.sample_id, self.cache, bounds, metadata["slot_bounds"][[0, -1], [0, 1]]
         )
         targets.update(extra)
+        # Published v2 shards keep the historical terrain score for reproducibility.
+        # The base loss weight for SMAP now depends only on label eligibility.
+        targets["soil_moisture_weight"] = targets["soil_moisture_valid"].astype(np.float32)
         times.update(observed_times)
         return as_tensors(targets), {name: torch.from_numpy(t) for name, t in times.items()}
 
