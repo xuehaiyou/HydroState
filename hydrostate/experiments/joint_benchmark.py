@@ -48,6 +48,13 @@ def benchmark(config, output, *, batch_size, steps=8, workers=2, validation_batc
         if sampler.batch_size != batch_size:
             raise ValueError("Full-source probe must use the configured training batch size")
         indices = list(islice(sampler, batch_size * steps))
+    elif cfg.train_dataloader.sampler.type == "GuidedSourceSampler":
+        sampler = DATA_SAMPLERS.build(
+            cfg.train_dataloader.sampler, default_args=dict(dataset=dataset, seed=cfg.randomness.seed)
+        )
+        if sampler.batch_size != batch_size:
+            raise ValueError("Probe batch size differs from guided sampler")
+        indices = sampler.probe_indices(steps)
     elif cfg.train_dataloader.sampler.type == "TrustedSourceSampler":
         from hydrostate.datasets.trusted_sampler import TrustedSourceSampler
 
@@ -100,10 +107,10 @@ def benchmark(config, output, *, batch_size, steps=8, workers=2, validation_batc
             if "edge_et_pixels" in losses:
                 measured["edge_et_pixels"] = float(losses["edge_et_pixels"])
                 measured["loss_edge_et"] = float(losses["loss_edge_et"])
-            if cfg.train_dataloader.sampler.type == "TrustedSourceSampler":
+            if cfg.train_dataloader.sampler.type in ("TrustedSourceSampler", "GuidedSourceSampler"):
                 measured["product_observations"] = {
                     key: int(value.item()) for key, value in losses.items()
-                    if key.startswith(("guided_count_", "valid_count_"))}
+                    if key.startswith(("guided_count_", "valid_count_", "eligible_batches_"))}
             report["steps"].append(dict(
                 seconds=time.monotonic() - began,
                 data_wait_seconds=loaded - began,

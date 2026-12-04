@@ -46,7 +46,7 @@ def main():
     expected = json.loads(Path(stats).read_text())["tasks"]
     for name in ds.tasks:
         if result[name].sum() != expected[name]["product_count"]:
-            raise ValueError(f"{name}: eligible observation count differs from published statistics")
+            raise ValueError(f"{name}: count differs from published statistics")
     tmp = args.output.with_suffix(".part")
     result.to_parquet(tmp, index=False)
     tmp.replace(args.output)
