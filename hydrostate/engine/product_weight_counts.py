@@ -33,6 +33,13 @@ class ProductWeightCountsHook(Hook):
                 else:
                     self.totals[name] += count
 
+            if name.startswith("eligible_batches_"):
+                task = name.removeprefix("eligible_batches_")
+                eligible = value.detach().to(torch.int64)
+                count = outputs[f"valid_count_{task}"].detach().to(torch.int64)
+                key = f"eligible_count_{task}"
+                self.totals[key] = self.totals.get(key, 0) + eligible * count
+
     def after_train_epoch(self, runner):
         values = torch.stack(list(self.totals.values())).tolist()
         atomic_json(
