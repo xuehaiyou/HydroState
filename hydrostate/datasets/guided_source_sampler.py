@@ -110,6 +110,10 @@ class GuidedSourceSampler(FullSourceSampler):
             bins[j].extend(unit)
             placed[j] += inc
             room[j] -= len(unit)
+        # A final singleton can remain after greedy placement. Exchange one
+        # product window with another batch if every affected output keeps or
+        # increases its guided count. Station and product quotas stay intact.
+        self._repair_singletons(bins, placed, has_et, et_counts, rng)
         spare = rng.permutation(sm + et + manual).tolist()
         for batch, cap in zip(bins, capacity):
             batch.extend(spare.pop() for _ in range(cap - len(batch)))
@@ -118,6 +122,35 @@ class GuidedSourceSampler(FullSourceSampler):
             raise RuntimeError("Unassigned training windows")
         # Keep the tail last so PyTorch's fixed-size batching preserves our groups.
         return [bins[i] for i in rng.permutation(full)] + bins[full:]
+
+    def _repair_singletons(self, bins, placed, anchored, counts, rng):
+        windows = rng.permutation(len(counts))
+        owners = np.empty(len(counts), dtype=int)
+        for j, batch in enumerate(bins):
+            owners[[i for i in batch if i < len(counts)]] = j
+        smap = self.counts[:, self.single] > 0
+        for j in rng.permutation(len(bins)):
+            if not anchored[j] or not (placed[j] == 1).any():
+                continue
+            for i in bins[j].copy():
+                if i >= len(counts) or not ((placed[j] == 1) & (counts[i] > 0)).any():
+                    continue
+                others = windows[(owners[windows] != j) & (smap[windows] == smap[i])]
+                k = owners[others]
+                delta = counts[others] - counts[i]
+                new_j, new_k = placed[j] + delta, placed[k] - delta
+                old = (
+                    placed[j] * (placed[j] >= 2) + placed[k] * (placed[k] >= 2) * anchored[k, None]
+                )
+                gain = new_j * (new_j >= 2) + new_k * (new_k >= 2) * anchored[k, None] - old
+                improve = np.flatnonzero((gain >= 0).all(1) & (gain > 0).any(1))
+                if len(improve):
+                    n = rng.choice(improve)
+                    other, dest = others[n], k[n]
+                    bins[j][bins[j].index(i)] = other
+                    bins[dest][bins[dest].index(other)] = i
+                    owners[i], owners[other] = dest, j
+                    placed[j], placed[dest] = new_j[n], new_k[n]
 
     def __iter__(self):
         return (i for batch in self.batches(self.epoch) for i in batch)
