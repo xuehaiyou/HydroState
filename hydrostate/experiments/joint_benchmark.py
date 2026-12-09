@@ -43,14 +43,16 @@ def benchmark(config, output, *, batch_size, steps=8, workers=2, validation_batc
     dataset = DATASETS.build(dict(cfg.train_dataloader.dataset))
     if cfg.train_dataloader.sampler.type == "FullSourceSampler":
         sampler = DATA_SAMPLERS.build(
-            cfg.train_dataloader.sampler, default_args=dict(dataset=dataset, seed=cfg.randomness.seed)
+            cfg.train_dataloader.sampler,
+            default_args=dict(dataset=dataset, seed=cfg.randomness.seed),
         )
         if sampler.batch_size != batch_size:
             raise ValueError("Full-source probe must use the configured training batch size")
         indices = list(islice(sampler, batch_size * steps))
     elif cfg.train_dataloader.sampler.type == "GuidedSourceSampler":
         sampler = DATA_SAMPLERS.build(
-            cfg.train_dataloader.sampler, default_args=dict(dataset=dataset, seed=cfg.randomness.seed)
+            cfg.train_dataloader.sampler,
+            default_args=dict(dataset=dataset, seed=cfg.randomness.seed),
         )
         if sampler.batch_size != batch_size:
             raise ValueError("Probe batch size differs from guided sampler")
@@ -104,9 +106,10 @@ def benchmark(config, output, *, batch_size, steps=8, workers=2, validation_batc
                    if torch.is_tensor(value)):
                 raise RuntimeError("Nonfinite joint training loss")
             measured = memory.sample()
-            if "edge_et_pixels" in losses:
-                measured["edge_et_pixels"] = float(losses["edge_et_pixels"])
-                measured["loss_edge_et"] = float(losses["loss_edge_et"])
+            for key in ("loss_edge_et", "loss_edge_joint", "edge_cover_pixels", "edge_sm_pixels",
+                        "edge_et_pixels", "edge_outer_pixels"):
+                if key in losses:
+                    measured[key] = float(losses[key])
             if cfg.train_dataloader.sampler.type in ("TrustedSourceSampler", "GuidedSourceSampler"):
                 measured["product_observations"] = {
                     key: int(value.item()) for key, value in losses.items()

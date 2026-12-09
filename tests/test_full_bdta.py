@@ -94,5 +94,6 @@ def test_full_config_replaces_inherited_sampler(tmp_path, monkeypatch):
     assert dynamic.model.type == "TrustedGradientBDTA" and dynamic.model.edge_weight == 0.1
     assert dynamic.train_dataloader.sampler.type == "FullSourceSampler"
     assert dynamic.train_cfg.max_epochs == dynamic.param_scheduler[1].end == 10
-    assert dynamic.work_dir == str(tmp_path / "edge_dynamic" / "work")
+    assert edge_cfg.model.edge_mode == dynamic.model.edge_mode == "full_tile"
+    assert dynamic.work_dir == str(tmp_path / "full_tile_dynamic" / "work")
     assert [h["type"] for h in dynamic.custom_hooks].count("ProductWeightCountsHook") == 1

@@ -80,7 +80,8 @@ def full_config(reference, directory, *, edge_consistency=False, dynamic_weights
         cfg.custom_hooks.append(dict(type="ProductWeightCountsHook"))
     if edge_consistency:
         cfg.model.edge_weight = 0.1
-        run_name = "edge_dynamic" if dynamic_weights else "edge_consistency"
+        cfg.model.edge_mode = "full_tile"
+        run_name = "full_tile_dynamic" if dynamic_weights else "full_tile_fixed"
         cfg.work_dir = str(directory / run_name / "work")
         cfg.train_cfg.max_epochs = 10
         cfg.param_scheduler[1].update(end=10, T_max=10)
